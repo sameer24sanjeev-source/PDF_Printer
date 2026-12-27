@@ -31,6 +31,7 @@ class WorkspaceFlowTest {
     private val access = app.getSharedPreferences("access", 0)
     private val workspace = app.getSharedPreferences("workspace", 0)
     private var oldAccess: Boolean? = null
+    private var oldEntitled: Boolean? = null
     private var oldOnboarding: Boolean? = null
     private var oldRecents: String? = null
     private var oldConversions: String? = null
@@ -40,6 +41,7 @@ class WorkspaceFlowTest {
     @Before fun rememberPreferences() {
         PDFBoxResourceLoader.init(app)
         oldAccess = access.all["preview_unlocked"] as? Boolean
+        oldEntitled = access.all["previously_entitled"] as? Boolean
         oldOnboarding = workspace.all["onboarding_finished"] as? Boolean
         oldRecents = workspace.getString("recents", null)
         oldConversions = workspace.getString("conversions", null)
@@ -49,6 +51,7 @@ class WorkspaceFlowTest {
     @After fun restorePreferences() = runBlocking {
         access.edit().apply {
             if (oldAccess == null) remove("preview_unlocked") else putBoolean("preview_unlocked", oldAccess!!)
+            if (oldEntitled == null) remove("previously_entitled") else putBoolean("previously_entitled", oldEntitled!!)
         }.commit()
         workspace.edit().apply {
             if (oldOnboarding == null) remove("onboarding_finished") else putBoolean("onboarding_finished", oldOnboarding!!)
@@ -61,7 +64,7 @@ class WorkspaceFlowTest {
     }
 
     @Test fun onboardingAndTestAccessPersist() {
-        access.edit().remove("preview_unlocked").commit()
+        access.edit().remove("preview_unlocked").remove("previously_entitled").commit()
         workspace.edit().remove("onboarding_finished").commit()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             visible("ALL YOUR\nDOCUMENT TOOLS").assertIsDisplayed()
@@ -88,12 +91,15 @@ class WorkspaceFlowTest {
             } finally {
                 compose.mainClock.autoAdvance = true
             }
+            visible("Scan document").assertIsDisplayed()
+            visible("Settings").performClick()
+            visible("See plans").performClick()
             visible("SUBSCRIPTION PREVIEW · EXAMPLE U.S. PRICES").assertIsDisplayed()
             visible("START 3-DAY FREE TRIAL").assertIsEnabled()
-            visible("3 days free, then \$6.99 per week. Auto-renews. Cancel in Google Play.").assertIsDisplayed()
+            visible("3 days free, then \$6.99 per week unless you cancel. Google Play charges your account when the trial ends. Cancel in Google Play at least 24 hours before the trial ends to avoid the charge. Auto-renews until canceled.").assertIsDisplayed()
             visible("Yearly").performClick()
             scenario.recreate()
-            visible("\$49.99 per year starting today. Auto-renews. Cancel in Google Play.").assertIsDisplayed()
+            visible("\$49.99 per year starting today. Auto-renews until canceled. Cancel in Google Play.").assertIsDisplayed()
             compose.onNodeWithText("START 3-DAY FREE TRIAL").assertDoesNotExist()
             visible("SUBSCRIBE YEARLY").performClick()
             visible("Scan document").assertIsDisplayed()
@@ -104,7 +110,7 @@ class WorkspaceFlowTest {
     }
 
     @Test fun savedFilesRemainReadableAndExportableWithoutPremium() {
-        access.edit().remove("preview_unlocked").commit()
+        access.edit().remove("preview_unlocked").remove("previously_entitled").commit()
         workspace.edit().putBoolean("onboarding_finished", true).commit()
         val title = "Saved before expiry " + UUID.randomUUID().toString().take(8)
         val library = DocumentLibrary(app)
@@ -114,15 +120,15 @@ class WorkspaceFlowTest {
                 savedIds += library.add(listOf(makeTextPdf(work.resolve("$title.pdf")))).single().id
             }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                visible("Open My Files").performClick()
+                visible("Scan document").assertIsDisplayed()
+                visible("My Files").performClick()
                 visible(title).performClick()
                 visible("Page 1 of 2").assertIsDisplayed()
+                visible("Print").assertIsDisplayed()
+                visible("Share").performClick()
+                visible("START 3-DAY FREE TRIAL").assertIsDisplayed()
+                visible("Keep exploring").performClick()
                 visible("Share").assertIsDisplayed()
-                compose.onNodeWithText("Print").assertDoesNotExist()
-                compose.onNodeWithText("Edit").assertDoesNotExist()
-                compose.onNodeWithContentDescription("PDF actions").performClick()
-                visible("Save to Files").assertIsEnabled()
-                compose.onNodeWithText("Export editable file").assertDoesNotExist()
                 scenario.recreate()
                 visible("Share").assertIsDisplayed()
             }

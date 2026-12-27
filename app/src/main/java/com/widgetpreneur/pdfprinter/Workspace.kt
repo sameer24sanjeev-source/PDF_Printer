@@ -416,6 +416,10 @@ private fun Home(model: WorkspaceModel, scan: () -> Unit, printFile: () -> Unit,
             Box {
                 IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Rounded.Settings, "Settings") }
                 DropdownMenu(settingsOpen, onDismissRequest = { settingsOpen = false }) {
+                    if (!model.hasPremiumAccess) DropdownMenuItem({ Text("See plans") }, {
+                        settingsOpen = false
+                        model.showOffer()
+                    })
                     if (model.subscriptions.configured) DropdownMenuItem({ Text("Manage subscription") }, {
                         settingsOpen = false
                         manageSubscription()

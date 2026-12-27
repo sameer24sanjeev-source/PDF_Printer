@@ -128,7 +128,9 @@ fun WebPrintScreen(initialAddress: String, model: WorkspaceModel) {
         PrimaryAction("Print or save as PDF", icon = Icons.Rounded.Print, enabled = loaded && activity != null) {
             val webView = view
             val manager = activity?.getSystemService(PrintManager::class.java)
-            if (webView == null || manager == null) {
+            if (!model.requirePremium()) {
+                model.showOffer()
+            } else if (webView == null || manager == null) {
                 model.error = "Couldn’t open Android’s print sheet."
             } else try {
                 val title = cleanName(webView.title.orEmpty(), 120).ifEmpty { "Web page" }

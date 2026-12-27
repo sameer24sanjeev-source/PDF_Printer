@@ -117,6 +117,19 @@ internal fun Route.availableInMyFiles(): Boolean = when (this) {
     else -> false
 }
 
+internal fun Route.availableInPreview(): Boolean = when (this) {
+    is Route.Sources -> mode in setOf(
+        SourceMode.OPEN, SourceMode.PRINT, SourceMode.PRINT_PHOTOS, SourceMode.SCAN_PHOTOS,
+    )
+    is Route.SavedSource -> mode in setOf(SourceMode.OPEN, SourceMode.PRINT, SourceMode.PRINT_PHOTOS)
+    is Route.Detail, is Route.UnlockPdf, is Route.Find -> true
+    is Route.EditableResult -> sourceMode == SourceMode.OPEN || sourceMode == SourceMode.PRINT
+    is Route.ImageOrder -> draft.mode == SourceMode.SCAN_PHOTOS
+    is Route.PreparePrint, is Route.NetworkDevice -> true
+    Route.Scan, Route.Printer, Route.NetworkDevices, Route.PrintHistory -> true
+    else -> false
+}
+
 class PdfMergeDraft(val shareId: String? = null) {
     var files by mutableStateOf<List<File>>(emptyList())
         private set
@@ -185,8 +198,10 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     internal val previewBilling = BuildConfig.DEBUG && !subscriptions.configured
     private val accessPrefs = application.getSharedPreferences("access", 0)
     private var previewUnlocked by mutableStateOf(previewBilling && accessPrefs.getBoolean("preview_unlocked", false))
+    private var previouslyEntitled by mutableStateOf(accessPrefs.getBoolean("previously_entitled", false))
     private var onboardingFinished by mutableStateOf(prefs.getBoolean("onboarding_finished", false))
     private var showingSavedFiles by mutableStateOf(false)
+    private var showingOffer by mutableStateOf(false)
     private val library = DocumentLibrary(application)
     private val printStore = PrintHistoryStore(application)
     private val connections = PrinterConnections(application)
@@ -206,6 +221,9 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
 
     private var reviewerUnlocked by mutableStateOf(false)
     val hasPremiumAccess get() = subscriptions.entitled || previewUnlocked || reviewerUnlocked
+    val canExportFiles get() = hasPremiumAccess || previouslyEntitled || phase == SessionPhase.FILES_ONLY
+    var reviewPromptPending by mutableStateOf(false)
+        private set
 
     suspend fun verifyReviewer(code: String): String? {
         val status = try {
@@ -231,14 +249,17 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         if (status == 403) return "That review code was not recognized."
         if (status != 204) return "Review access is temporarily unavailable."
         reviewerUnlocked = true
+        previouslyEntitled = true
+        accessPrefs.edit().putBoolean("previously_entitled", true).apply()
         return null
     }
 
     val phase get() = when {
         hasPremiumAccess -> SessionPhase.WORKSPACE
+        showingOffer -> SessionPhase.OFFER
         showingSavedFiles -> SessionPhase.FILES_ONLY
         subscriptions.checkingAccess -> SessionPhase.CHECKING_SUBSCRIPTION
-        onboardingFinished -> SessionPhase.OFFER
+        onboardingFinished -> SessionPhase.WORKSPACE
         else -> SessionPhase.ONBOARDING
     }
 
@@ -283,6 +304,13 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             var hadAccess = hasPremiumAccess
             snapshotFlow { hasPremiumAccess }.collect { hasAccess ->
+                if (hasAccess) {
+                    showingOffer = false
+                    if (!previouslyEntitled) {
+                        previouslyEntitled = true
+                        accessPrefs.edit().putBoolean("previously_entitled", true).apply()
+                    }
+                }
                 if (hadAccess && !hasAccess) openSavedFiles()
                 hadAccess = hasAccess
             }
@@ -310,10 +338,30 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         if (previewBilling) {
             accessPrefs.edit().putBoolean("preview_unlocked", true).apply()
             previewUnlocked = true
+            showingOffer = false
+            previouslyEntitled = true
+            accessPrefs.edit().putBoolean("previously_entitled", true).apply()
         }
     }
 
+    fun requirePremium(): Boolean {
+        if (hasPremiumAccess) return true
+        showingOffer = true
+        return false
+    }
+
+    fun showOffer() {
+        if (!hasPremiumAccess) showingOffer = true
+    }
+
+    fun dismissOffer() {
+        showingOffer = false
+    }
+
+    fun requestExport(): Boolean = canExportFiles || requirePremium()
+
     fun openSavedFiles() {
+        showingOffer = false
         showingSavedFiles = true
         tab = Tab.FILES
         while (routes.isNotEmpty()) pop()
@@ -322,12 +370,34 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     fun closeSavedFiles() {
         while (routes.isNotEmpty()) pop()
         showingSavedFiles = false
+        if (!hasPremiumAccess) showingOffer = true
+    }
+
+    fun markReviewPrompted() {
+        reviewPromptPending = false
+        prefs.edit().putBoolean("review_prompted", true).apply()
+    }
+
+    fun clearReviewPrompt() {
+        reviewPromptPending = false
+    }
+
+    private fun noteSuccessfulAction() {
+        if (!hasPremiumAccess || prefs.getBoolean("review_prompted", false)) return
+        val count = prefs.getInt("successful_actions", 0) + 1
+        prefs.edit().putInt("successful_actions", count).apply()
+        reviewPromptPending = true
     }
 
     fun push(route: Route) {
-        if (hasPremiumAccess || (phase == SessionPhase.FILES_ONLY && route.availableInMyFiles())) {
+        val allowed = hasPremiumAccess ||
+            (phase == SessionPhase.FILES_ONLY && route.availableInMyFiles()) ||
+            (onboardingFinished && !showingSavedFiles && route.availableInPreview())
+        if (allowed) {
             if (route is Route.PreparePrint) scannerMessage = null
             routes.add(route)
+        } else if (!hasPremiumAccess && onboardingFinished) {
+            showingOffer = true
         }
     }
 
@@ -460,7 +530,13 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
             deliverNextShare()
             return
         }
-        if (!hasPremiumAccess) return
+        if (!hasPremiumAccess && mode !in setOf(
+                SourceMode.OPEN, SourceMode.PRINT, SourceMode.PRINT_PHOTOS, SourceMode.SCAN_PHOTOS,
+            )
+        ) {
+            requirePremium()
+            return
+        }
         if (mode == SourceMode.PRINT_JOB_FILES) {
             val packet = currentPrintPacket ?: return
             appendToPrintPacket(packet) { library.importUris(uris, it) }
@@ -471,7 +547,6 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun acceptScan(uri: Uri) {
-        if (!hasPremiumAccess) return
         val packet = currentPrintPacket
         if (packet != null) {
             appendToPrintPacket(packet) { folder ->
@@ -499,7 +574,10 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
 
     fun useSaved(files: List<LibraryFile>, mode: SourceMode) {
         if (files.isEmpty()) return
-        if (!hasPremiumAccess && mode != SourceMode.OPEN) return
+        if (!hasPremiumAccess && mode !in setOf(SourceMode.OPEN, SourceMode.PRINT, SourceMode.PRINT_PHOTOS)) {
+            requirePremium()
+            return
+        }
         if (route is Route.SavedSource) {
             // Finish applying the picker result before any waiting share is delivered.
             routes.removeAt(routes.lastIndex)
@@ -532,6 +610,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun convertImages(draft: ImagePdfDraft) {
+        if (draft.mode != SourceMode.SCAN_PHOTOS && !requirePremium()) return
         val images = draft.images
         val scan = draft.mode == SourceMode.SCAN_PHOTOS
         val shareId = draft.shareId
@@ -693,6 +772,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun edit(document: OpenDocument) {
+        if (!requirePremium()) return
         perform("Opening editor…", { engine.readEdits(document.file) }) { edit ->
             push(Route.Edit(document, EditorState(edit)))
         }
@@ -751,6 +831,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun fill(document: OpenDocument) {
+        if (!requirePremium()) return
         perform("Opening Fill & Sign…", { engine.readFill(document.file) }) { session ->
             if (!session.canPlaceMarks && session.fields.isEmpty()) error = "This PDF doesn’t allow form changes."
             else push(Route.Fill(document, session))
@@ -758,6 +839,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun markup(document: OpenDocument) {
+        if (!requirePremium()) return
         perform("Opening markup…", {
             val scratch = library.scratch()
             try { engine.openMarkup(document.file, scratch) }
@@ -826,6 +908,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportEditable(document: OpenDocument, format: ExportFormat) {
+        if (!requirePremium()) return
         perform("Converting to ${format.label}…", {
             val scratch = library.scratch()
             try {
@@ -841,6 +924,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun convert(document: OpenDocument) {
+        if (!requirePremium()) return
         if (document.kind == FileKind.IMAGE) {
             push(Route.ImageOrder(ImagePdfDraft(listOf(ImageInput(document.file, document.file.name)), SourceMode.IMAGES_TO_PDF, null, null)))
         } else {
@@ -937,6 +1021,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     fun permanentlyDeleteFiles(ids: Set<String>) = perform("Deleting permanently…", { library.emptyTrash(ids) }) {}
 
     fun saveToFiles(file: File, destination: Uri) {
+        if (!requestExport()) return
         perform("Saving a copy…", {
             try {
                 library.exportFile(file, destination)
@@ -948,18 +1033,19 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         }) {
             saveConfirmationMessage = "Copy saved to Files"
             saveConfirmation++
+            Analytics.event("document_exported", mapOf("destination" to "files"))
+            noteSuccessfulAction()
         }
     }
 
     fun print(document: File) {
-        if (!hasPremiumAccess) return
         perform("Opening print preview…", { prepareSetup(listOf(document)) }) { push(Route.PreparePrint(it)) }
     }
 
     internal val currentPrintPacket get() = (route as? Route.PreparePrint)?.setup?.packet
 
     fun startPrintJob() {
-        if (!hasPremiumAccess) return
+        if (!requirePremium()) return
         push(Route.PreparePrint(PrintSetup(emptyList(), 0, "Print job").apply { packet = PrintPacket() }))
     }
 
@@ -1010,7 +1096,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendPrint(setup: PrintSetup, selection: List<Int>) {
-        if (!hasPremiumAccess) return
+        if (!requirePremium()) return
         val options = setup.options
         val packetPages = setup.packet?.pages?.let { pages -> selection.map(pages::get) }
         perform("Preparing print job…", {
@@ -1031,7 +1117,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun savePrintPacket(setup: PrintSetup, selection: List<Int>) {
-        if (!hasPremiumAccess) return
+        if (!requirePremium()) return
         val packet = setup.packet ?: return
         val pages = packet.pages
         val selected = selection.map(pages::get)
@@ -1070,13 +1156,18 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
             request.pageCount, System.currentTimeMillis(), job.info.state, archived = request.archived)
         updatePrintHistory((listOf(entry) + printHistory).take(30))
         startPrintPolling()
+        Analytics.event("print_submitted", mapOf("pages" to request.pageCount))
+        noteSuccessfulAction()
     }
 
     fun trackWebPrint(title: String, job: PrintJob, address: String?) {
+        if (!requirePremium()) return
         val entry = PrintHistoryEntry(java.util.UUID.randomUUID().toString(), job.id.toString(), title,
             0, System.currentTimeMillis(), job.info.state, address, archived = false)
         updatePrintHistory((listOf(entry) + printHistory).take(30))
         startPrintPolling()
+        Analytics.event("print_submitted", mapOf("source" to "web"))
+        noteSuccessfulAction()
     }
 
     fun startPrintPolling() {
@@ -1100,6 +1191,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun reprint(entry: PrintHistoryEntry) {
+        if (!requirePremium()) return
         if (!entry.archived && entry.webAddress != null) {
             push(Route.WebPrint(entry.webAddress))
             return
@@ -1162,6 +1254,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
             val saved = if (existing == null) device else device.copy(id = existing.id)
             networkDevices = (listOf(saved) + networkDevices.filterNot { it.id == saved.id }).take(30)
             connections.save(networkDevices)
+            Analytics.event("printer_connected", mapOf("kind" to saved.kind.name.lowercase()))
             push(Route.NetworkDevice(saved, reading))
         }
     }
@@ -1210,6 +1303,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun previewPrinter() {
+        if (!requirePremium()) return
         perform("Opening printer picker…", {
             val scratch = library.scratch()
             try {
@@ -1371,7 +1465,17 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
                 if (outcome.save) rememberOpened(outcome.document.id)
                 val edit = outcome.editor
                 if (edit != null) push(Route.Edit(outcome.document, EditorState(edit)))
-                else push(detail(outcome.document))
+                else {
+                    Analytics.event("document_previewed", mapOf(
+                        "kind" to outcome.document.kind.name.lowercase(),
+                        "pages" to outcome.document.pages,
+                    ))
+                    push(detail(outcome.document))
+                }
+            }
+            is Outcome.SetupPrint -> {
+                Analytics.event("document_previewed", mapOf("kind" to "print", "pages" to outcome.setup.pages))
+                push(Route.PreparePrint(outcome.setup))
             }
             is Outcome.Exports -> {
                 rememberConversion(outcome.files.map { it.id })
@@ -1403,7 +1507,6 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
                 push(detail(outcome.document, outcome.reduction))
             }
             Outcome.NoSizeReduction -> notice = "The original is already as small as this tool can make it."
-            is Outcome.SetupPrint -> push(Route.PreparePrint(outcome.setup))
         }
     }
 
