@@ -24,8 +24,8 @@ android {
         minSdk = 28
         targetSdk = 36
         buildConfigField("String", "POSTHOG_TOKEN", "\"$postHogToken\"")
-        versionCode = 3
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -69,6 +69,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
+    implementation("com.google.android.play:review-ktx:2.0.2")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.dineshdev:pdfbox-android:2.0.27.1")

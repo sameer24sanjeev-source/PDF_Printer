@@ -35,12 +35,14 @@ class ShareAndPdfToolsFlowTest {
     private val fixture = library.scratch()
     private val tag = "Shared Fixture " + UUID.randomUUID().toString().take(8)
     private var oldAccess: Boolean? = null
+    private var oldEntitled: Boolean? = null
     private var oldOnboarding: Boolean? = null
     private var oldRecents: String? = null
     private var previousIds = setOf<String>()
 
     @Before fun captureState() = runBlocking {
         oldAccess = access.all["preview_unlocked"] as? Boolean
+        oldEntitled = access.all["previously_entitled"] as? Boolean
         oldOnboarding = workspace.all["onboarding_finished"] as? Boolean
         oldRecents = workspace.getString("recents", null)
         previousIds = library.files().map { it.id }.toSet()
@@ -49,6 +51,7 @@ class ShareAndPdfToolsFlowTest {
     @After fun cleanup() = runBlocking {
         access.edit().apply {
             if (oldAccess == null) remove("preview_unlocked") else putBoolean("preview_unlocked", oldAccess!!)
+            if (oldEntitled == null) remove("previously_entitled") else putBoolean("previously_entitled", oldEntitled!!)
         }.commit()
         workspace.edit().apply {
             if (oldOnboarding == null) remove("onboarding_finished") else putBoolean("onboarding_finished", oldOnboarding!!)
@@ -66,7 +69,7 @@ class ShareAndPdfToolsFlowTest {
     }
 
     @Test fun coldShareWaitsForOnboardingAndSurvivesActivityRecreation() {
-        access.edit().remove("preview_unlocked").commit()
+        access.edit().remove("preview_unlocked").remove("previously_entitled").commit()
         workspace.edit().remove("onboarding_finished").commit()
         val file = runBlocking { makeFixture(PdfEngine(app), fixture, "$tag.pdf") }
         ActivityScenario.launch<MainActivity>(share(listOf(uri(file)), "application/pdf")).use { scenario ->
@@ -89,7 +92,6 @@ class ShareAndPdfToolsFlowTest {
             visible("CONTINUE").performClick()
             visible("SCAN. SIGN.\nSEND.").assertIsDisplayed()
             visible("CONTINUE").performClick()
-            visible("START 3-DAY FREE TRIAL").performClick()
             visible(tag).assertIsDisplayed()
             visible("Print").assertIsDisplayed()
             scenario.recreate()

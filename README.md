@@ -2,6 +2,10 @@
 
 Native Kotlin and Jetpack Compose app for Android 9 and later. The Play Store build targets Android 16 (API 36).
 
+Live listing: https://play.google.com/store/apps/details?id=com.widgetpreneur.pdfprinter
+
+Play Store titles, descriptions, and custom listing copy are in `store-listing/`.
+
 ## Build and test on the SSD
 
 Open this directory as an Android Studio project or use its Gradle wrapper. On this Mac, use the SSD launcher for builds and emulator runs:
@@ -37,6 +41,8 @@ Permanent redaction creates a separate image-only PDF. It replaces masked pixels
 ## Google Play billing
 
 Release builds use the PDF Printer RevenueCat project. Google Play provides localized prices, checkout, and trial eligibility. The `default` RevenueCat offering maps `pdf_printer_premium:weekly` and `pdf_printer_premium:yearly` to the `premium` entitlement. Weekly accepts the Play offer `three-day-trial`. Set the U.S. base prices in Play Console to $6.99/week and $49.99/year.
+
+After onboarding, people can connect a printer and import or preview a document. Printing and exporting open the subscription screen. The weekly trial terms stay visible on that screen: 3 days free, then the weekly price unless canceled in Google Play.
 
 Debug builds use local test access by default. For a store-backed debug build, set `PDF_PRINTER_REVENUECAT_ANDROID_KEY` to the project's public Google Play SDK key as an environment variable or a Gradle property. Google Play license testers can check checkout on the internal track. RevenueCat manages purchase verification with the app-specific Google service-account connection.
 

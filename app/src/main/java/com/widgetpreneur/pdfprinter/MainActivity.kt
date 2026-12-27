@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
         model.scannerStarting = false
         val forPrintJob = scanForPrintJob
         scanForPrintJob = false
-        if (!model.hasPremiumAccess || (forPrintJob && model.currentPrintPacket == null)) return@registerForActivityResult
+        if (forPrintJob && model.currentPrintPacket == null) return@registerForActivityResult
         if (result.resultCode == Activity.RESULT_OK) {
             val pdf = GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pdf
             if (pdf == null) model.scannerMessage = "Couldn’t read this scan. Try scanning again or choose photos."
@@ -83,6 +83,9 @@ class MainActivity : ComponentActivity() {
                         isAppearanceLightStatusBars = darkSystemIcons
                         isAppearanceLightNavigationBars = darkSystemIcons
                     }
+                }
+                LaunchedEffect(model.reviewPromptPending) {
+                    if (model.reviewPromptPending) requestInAppReview(this@MainActivity, model)
                 }
                 LaunchedEffect(model.printRequest) {
                     val request = model.printRequest ?: return@LaunchedEffect
@@ -177,7 +180,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startScanner() {
-        if (!model.hasPremiumAccess || model.scannerStarting) return
+        if (model.scannerStarting) return
         val printPacket = model.currentPrintPacket
         if (printPacket == null && model.route !is Route.Scan) model.push(Route.Scan)
         scanForPrintJob = printPacket != null
@@ -192,7 +195,7 @@ class MainActivity : ComponentActivity() {
             .addOnSuccessListener { sender ->
                 model.scannerStarting = false
                 val stillHere = if (printPacket == null) model.route is Route.Scan else model.currentPrintPacket === printPacket
-                if (stillHere && model.hasPremiumAccess && !isFinishing && !isDestroyed) {
+                if (stillHere && !isFinishing && !isDestroyed) {
                     try {
                         scanLauncher.launch(IntentSenderRequest.Builder(sender).build())
                     } catch (_: Exception) {
@@ -210,7 +213,13 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(Settings.ACTION_PRINT_SETTINGS))
     }
 
-    private fun share(files: List<File>) = safelyLaunch("Couldn’t share these files.") { shareFiles(files) }
+    private fun share(files: List<File>) {
+        if (!model.requestExport()) return
+        safelyLaunch("Couldn’t share these files.") {
+            shareFiles(files)
+            Analytics.event("document_exported", mapOf("destination" to "share"))
+        }
+    }
 
     private fun openExternal(file: File) = safelyLaunch("No app could open this file. You can save or share a copy.") {
         val uri = androidx.core.content.FileProvider.getUriForFile(this, packageName + ".files", file)
@@ -220,6 +229,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveToFiles(file: File) {
+        if (!model.requestExport()) return
         if (pendingExport != null) return
         pendingExport = file
         model.awaitingExportDestination = true

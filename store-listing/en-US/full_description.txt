@@ -1,0 +1,18 @@
+PDF Printer is a printer app for Android that helps you print from phone, scan paper to PDF, and finish documents before they go to a printer.
+
+PRINT FROM PHONE
+Choose a PDF, photo, or Office file, preview the pages, set paper size and orientation, then send the job through Android print services. Use this smart printer workflow for documents, photos, scans, labels, and web pages.
+
+SCAN TO PDF
+Scan one or more pages with the camera, check the crop, and build a multipage PDF. You can also make a PDF from photos when you do not want to use the camera scanner.
+
+PDF TOOLS
+Edit, sign, fill forms, highlight, merge, extract, compress, and convert files. Open Word, Excel, and PowerPoint documents, preview the PDF copy, and keep finished files in My Files.
+
+TRY THE PRINTER FLOW FIRST
+Connect or discover a printer and preview a document before you subscribe. Printing and exporting require Premium. Saved files stay available after a plan ends.
+
+SUBSCRIPTION
+Premium is $6.99 per week or $49.99 per year in the U.S. If Google Play shows you are eligible, the weekly plan starts with a 3-day free trial. The trial converts to the weekly price unless you cancel in Google Play before the trial ends. Prices vary by country. Manage or cancel anytime in Google Play.
+
+PDF Printer is built for people who need a printer app, a smart printer companion, print from phone tools, and scan to PDF in one Android app.

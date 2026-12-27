@@ -22,6 +22,7 @@ import com.revenuecat.purchases.awaitCustomerInfo
 import com.revenuecat.purchases.awaitOfferings
 import com.revenuecat.purchases.awaitPurchase
 import com.revenuecat.purchases.awaitRestore
+import com.revenuecat.purchases.PeriodType
 import com.revenuecat.purchases.models.SubscriptionOption
 import com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener
 import kotlinx.coroutines.CoroutineScope
@@ -123,7 +124,11 @@ internal class Subscriptions(application: Application, private val scope: Corout
         runAction("Opening Google Play…") {
             val purchase = purchases.awaitPurchase(PurchaseParams.Builder(activity, plan.option).build())
             updateEntitlement(purchase.customerInfo)
-            if (!entitled) message = "Google Play is still verifying this purchase. Try Restore purchases in a moment."
+            if (entitled) {
+                val trial = purchase.customerInfo.entitlements.active[PREMIUM_ENTITLEMENT]?.periodType == PeriodType.TRIAL
+                if (trial) Analytics.event("trial_started", mapOf("plan" to period.id))
+                Analytics.event("subscription_purchased", mapOf("plan" to period.id, "trial" to trial))
+            } else message = "Google Play is still verifying this purchase. Try Restore purchases in a moment."
         }
     }
 

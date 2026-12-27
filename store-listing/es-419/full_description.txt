@@ -1,0 +1,10 @@
+Impresora PDF es una app de impresora para Android. Imprime desde el teléfono, escanea papel a PDF y prepara documentos antes de enviarlos a la impresora.
+
+IMPRIMIR DESDE EL TELÉFONO
+Elige un PDF, una foto o un archivo de Office, revisa las páginas y envía el trabajo con los servicios de impresión de Android.
+
+ESCANEAR A PDF
+Usa la cámara para escanear una o varias hojas y crear un PDF. También puedes armar un PDF con fotos.
+
+SUSCRIPCIÓN
+Premium tiene un plan semanal y uno anual. Si Google Play indica que eres elegible, el plan semanal empieza con 3 días gratis. La prueba pasa al precio semanal si no cancelas en Google Play antes de que termine. Cancela cuando quieras en Google Play.

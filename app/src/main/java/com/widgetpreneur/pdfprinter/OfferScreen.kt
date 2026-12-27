@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.*
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
@@ -41,6 +42,7 @@ internal fun OfferScreen(model: WorkspaceModel, buy: (BillingPeriod) -> Unit, ma
                          printSettings: () -> Unit) {
     var reviewDialog by remember { mutableStateOf(false) }
     if (reviewDialog) ReviewerAccessDialog(model) { reviewDialog = false }
+    BackHandler(onBack = model::dismissOffer)
     val subscriptions = model.subscriptions
     val preview = model.previewBilling
     var trackedView by rememberSaveable { mutableStateOf(false) }
@@ -73,14 +75,16 @@ internal fun OfferScreen(model: WorkspaceModel, buy: (BillingPeriod) -> Unit, ma
             }
             val terms = selectedPrice?.let {
                 val rate = "${it.price} per ${selected.unit}"
-                if (it.hasTrial) "3 days free, then $rate. Auto-renews. Cancel in Google Play."
-                else "$rate starting today. Auto-renews. Cancel in Google Play."
+                if (it.hasTrial) {
+                    "3 days free, then $rate unless you cancel. Google Play charges your account when the trial ends. Cancel in Google Play at least 24 hours before the trial ends to avoid the charge. Auto-renews until canceled."
+                } else "$rate starting today. Auto-renews until canceled. Cancel in Google Play."
             }
             if (terms != null) Text(terms, textAlign = TextAlign.Center, color = EntryText,
                 style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
             if (preview) Text("Demo only. No purchase or trial starts.", textAlign = TextAlign.Center,
                 color = EntrySecondary, style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+                OfferLink("Keep exploring", onClick = model::dismissOffer)
                 OfferLink("Open My Files", onClick = model::openSavedFiles)
                 OfferLink("Check printer setup", onClick = printSettings)
             }
@@ -117,7 +121,7 @@ internal fun OfferScreen(model: WorkspaceModel, buy: (BillingPeriod) -> Unit, ma
                 if (error != null) {
                     Text(error, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFC5CA))
                 }
-                Text("A subscription unlocks Premium tools. Saved files remain available.", color = EntrySecondary,
+                Text("Connect a printer and preview documents first. A subscription is required to print or export. Saved files remain available.", color = EntrySecondary,
                     style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (error != null && subscriptions.configured) OfferLink("Retry prices", onClick = subscriptions::loadPlans)

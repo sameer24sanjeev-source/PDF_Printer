@@ -143,7 +143,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (current == IntroStep.PRINTER_DEMO) {
-                    TextButton(onClick = { Analytics.tap("printer_demo", "skip"); finish("skip") }) { Text("Skip to plans", color = EntrySecondary) }
+                    TextButton(onClick = { Analytics.tap("printer_demo", "skip"); finish("skip") }) { Text("Skip intro", color = EntrySecondary) }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IntroStep.entries.forEach { step ->
